@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# The lab keeps its run record. The generic *.log rule above would drop it.
+!out/*.log

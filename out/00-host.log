@@ -1,0 +1,4 @@
+id=uid=1000(andrii) gid=1000(andrii) groups=1000(andrii),4(adm),24(cdrom),27(sudo),30(dip),46(plugdev),100(users),993(kvm),1001(docker)
+kvm_device=crw-rw---- 1 root kvm 10, 232 Dec  8 18:14 /dev/kvm
+kvm_open=ok
+nested=Y

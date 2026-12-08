@@ -1,0 +1,2 @@
+/mnt/d/Andrey/qemu-tcg-kvm-lab/out/hello-x86_64:  ELF 64-bit LSB executable, x86-64, version 1 (GNU/Linux), statically linked, BuildID[sha1]=a300f8c724c46970de3fea7cb8526cb24d97b28a, for GNU/Linux 3.2.0, not stripped
+/mnt/d/Andrey/qemu-tcg-kvm-lab/out/hello-aarch64: ELF 64-bit LSB executable, ARM aarch64, version 1 (GNU/Linux), statically linked, BuildID[sha1]=fa3cecad319a379b2f1a5407356d5ad49a736489, for GNU/Linux 3.7.0, not stripped
