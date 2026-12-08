@@ -56,27 +56,20 @@ User mode never booted a guest OS. A green `hello arch=aarch64` does not mean a 
 
 WSL2 KVM is nested under the Windows hypervisor. It can be absent on another machine (`/dev/kvm` missing, `nested` not `Y`) even when QEMU is installed. This stand records the sysfs flag instead of assuming it.
 
-## Problems we hit
+## Problems we hit, and what we did
 
-Windows had no `qemu-system-*` on `PATH`. The stand runs in Ubuntu 24.04 under WSL2. `Win32_Processor.VirtualizationFirmwareEnabled` came back false, while this WSL distro already had `/dev/kvm` and `kvm_intel` `nested=Y`. The Linux side is the check that matters.
-
-Opening `/dev/kvm` as the normal user returned errno 13, `Permission denied`. The node is `crw-rw---- root:kvm`, and that login was not in group `kvm`. `sudo` asked for a password. `wsl -u root` installed QEMU, BusyBox, and the aarch64 cross compiler, then ran `usermod -aG kvm`. The new group is visible only in a new WSL session. `out/00-host.log` is from that session (`kvm_open=ok`).
-
-The first system boots did reach Alpine `7.3.7-1-virt`, then panicked with `Failed to execute /init (error -2)`. That errno is ENOENT. One initramfs was packed for both guests: a shell script plus the x86_64 `busybox-static`. The kernel tries `/init` and then `/bin/sh`. The script interpreter was not a binary of that guest, so the x86 boot and the aarch64 boot died the same way. `guest/init.c` is now compiled static for each ISA. `lab.sh` writes `out/initrd-x86.cpio.gz` and `out/initrd-aarch64.cpio.gz`. The cpio is built under `/tmp`. Symlinks in an archive created on the Windows mount (`/mnt/d`) do not survive.
-
-`qemu-x86_64-static -accel kvm` stops with `unknown option 'accel'`. User mode has no accelerator switch. The process is still TCG.
-
-`qemu-system-x86_64 -machine accel=tcg -cpu host` stops with `CPU model 'host' requires KVM or HVF`.
-
-`qemu-system-aarch64 -accel kvm` on the amd64 Ubuntu package stops with `invalid accelerator kvm`. That binary was built without a KVM accelerator. There is no flag that turns it on.
-
-Run 10 exited 0 in about a second and left a 0-byte log. That looked like QEMU had not started. The virt console is `ttyAMA0`. `console=ttyS0` sends the kernel log to a UART this lab is not reading. `-no-reboot` still shuts QEMU down when the guest reboots, so a silent log and a zero exit status can happen together.
-
-On the KVM boot, `LAB_BOOT_OK` landed on the same line as a kernel message. Guest stdout and printk share the serial port. `init.c` line-buffers stdout so the marker stays on its own line.
-
-A hello loop of 8 million iterations was 0.015 s native and about 0.035 s under QEMU, too close to show TCG. `hello.c` now loops 100 million times (0.060 s native, 0.230 s under `qemu-x86_64-static`, 0.276 s under `qemu-aarch64-static`). The QEMU process itself was about 5.7 s with TCG and 5.0 s with KVM. SeaBIOS and iPXE run before Linux, so that wall time hides the CPU difference. The loop inside the guest was 69 ms on TCG and 7 ms on KVM.
-
-The TCG x86 guest reports `QEMU Virtual CPU version 2.5+`, and the kernel says `Booting paravirtualized kernel on bare hardware`. The KVM guest says `Hypervisor detected: KVM` and the host model `13th Gen Intel(R) Core(TM) i7-13700H`. In that TCG line, "bare hardware" means "not KVM".
+| Problem | What we did |
+| --- | --- |
+| Windows had no `qemu-system-*` on `PATH`. `Win32_Processor.VirtualizationFirmwareEnabled` was false. | The stand runs in Ubuntu 24.04 under WSL2. This distro already had `/dev/kvm` and `kvm_intel` `nested=Y`. Those two checks are the ones that matter. |
+| Opening `/dev/kvm` returned errno 13, `Permission denied`. The node is `crw-rw---- root:kvm`, and the login was not in group `kvm`. `sudo` asked for a password. | `wsl -u root` installed QEMU, BusyBox, and `gcc-aarch64-linux-gnu`, then ran `usermod -aG kvm`. The group is visible only in a new WSL session. `out/00-host.log` is from that session and shows `kvm_open=ok`. |
+| The first system boots reached Alpine `7.3.7-1-virt` and panicked with `Failed to execute /init (error -2)` (ENOENT). One initramfs held a shell script plus the x86_64 `busybox-static`. The kernel tries `/init`, then `/bin/sh`. That interpreter was not a binary of the guest, so the x86 boot and the aarch64 boot died the same way. | `guest/init.c` is compiled static for each ISA. `lab.sh` writes `out/initrd-x86.cpio.gz` and `out/initrd-aarch64.cpio.gz`. The cpio is built under `/tmp`, because an archive of symlinks created on the Windows mount does not survive. |
+| `qemu-x86_64-static -accel kvm` stops with `unknown option 'accel'`. | Left as run 04. User mode has no KVM switch, so that hello binary stays on TCG. |
+| `-machine accel=tcg -cpu host` stops with `CPU model 'host' requires KVM or HVF`. | TCG boots use `-cpu qemu64` (run 05). `-cpu host` is used only with KVM (run 06). Run 07 keeps the failing pair so the error stays in the log. |
+| `qemu-system-aarch64 -accel kvm` on this amd64 package stops with `invalid accelerator kvm`. | The aarch64 system guest uses `-machine virt,accel=tcg` (run 09). This package was built without a KVM accelerator, so there is no flag to turn on. |
+| `console=ttyS0` on the virt machine exited 0 in about a second and left a 0-byte log. | The virt console is `ttyAMA0`. The `pc` console is `ttyS0`. Run 09 passes `ttyAMA0`. Run 10 still passes `ttyS0`, so the empty log remains a visible failure. `-no-reboot` still shuts QEMU down when the guest reboots on the UART nobody is reading. |
+| `LAB_BOOT_OK` landed on the same line as a kernel message. Guest stdout and printk share the serial port. | `init.c` line-buffers stdout with `setvbuf(stdout, NULL, _IOLBF, 0)`, so the marker stays on its own line. |
+| A hello loop of 8 million iterations was 0.015 s native and about 0.035 s under QEMU. The whole QEMU process was about 5.7 s with TCG and 5.0 s with KVM. Neither number showed the CPU gap. SeaBIOS and iPXE run before Linux. | `hello.c` now loops 100 million times. The comparison that shows TCG against KVM is `LOOP elapsed_ms` inside the guest: 69 ms against 7 ms on the first run, and 88 ms against 6 ms when both guests ran together. |
+| The TCG kernel says `Booting paravirtualized kernel on bare hardware` and the CPU is `QEMU Virtual CPU version 2.5+`. | Read "bare hardware" as "not KVM". The KVM guest prints `Hypervisor detected: KVM` and the host model `13th Gen Intel(R) Core(TM) i7-13700H`. |
 
 ## Files
 
