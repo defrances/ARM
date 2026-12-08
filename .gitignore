@@ -224,3 +224,4 @@ __marimo__/
 
 # The lab keeps its run record. The generic *.log rule above would drop it.
 !out/*.log
+!out/parallel/*.log
