@@ -2,13 +2,66 @@
 
 Small stand on this PC (Windows + Ubuntu 24.04 WSL2) to see three different mechanisms, and the failures that get them mixed up.
 
-Run from the repository root inside Ubuntu on WSL2, where `/dev/kvm` exists:
+## How to run
+
+Run the scripts in the Ubuntu 24.04 WSL2 distro, from the repository root. Git Bash on Windows is the wrong shell: it has no `gcc`, `busybox`, or `qemu-system-*`, every case exits 127, and `python3` hits the Microsoft Store alias.
+
+From PowerShell, open that distro and go to the checkout. A path on `D:` is `/mnt/d/...` inside WSL:
 
 ```bash
-bash scripts/lab.sh
+wsl -d Ubuntu-24.04
+cd /mnt/d/ARMRepo/ARM/ARM
 ```
 
-Logs land in `out/`. Read `out/SUMMARY.md` after a run.
+Install the tools once. `sudo` in this distro asks for a password; `wsl -u root` from PowerShell does not:
+
+```bash
+wsl -d Ubuntu-24.04 -u root
+apt-get update
+apt-get install -y qemu-system-x86 qemu-system-arm qemu-user-static busybox-static gcc-aarch64-linux-gnu
+usermod -aG kvm andrii   # the name from `id` inside Ubuntu, not root
+exit
+```
+
+Group `kvm` is visible only in a new WSL session. Check it before the lab:
+
+```bash
+wsl -d Ubuntu-24.04
+id
+ls -l /dev/kvm
+```
+
+`id` must list `kvm`. `/dev/kvm` is `crw-rw---- root:kvm`. `kvm_intel` nested should be `Y` (`cat /sys/module/kvm_intel/parameters/nested`).
+
+Close standard input. In an interactive terminal, `qemu-system-* -serial stdio` takes the TTY, writes nothing into `out/*.log`, and sits until `timeout` kills it with exit 124. `</dev/null` keeps the serial console in the log file. The guest then reboots and QEMU exits by itself.
+
+```bash
+bash scripts/lab.sh < /dev/null
+```
+
+The script downloads the Alpine virt kernels on first run (or reuses `kernels/`), compiles `guest/hello.c` and `guest/init.c` for x86_64 and aarch64, and writes `out/`. Read `out/SUMMARY.md`. A good run prints `SUMMARY failed_checks=0`.
+
+These exits are the cases that are supposed to fail:
+
+| Run | Exit | Why it is still a pass |
+| --- | --- | --- |
+| 04 | 1 | user-mode QEMU rejects `-accel kvm` |
+| 07 | 1 | `-cpu host` with TCG |
+| 08 | 1 | aarch64 system binary has no KVM accelerator |
+| 10 | 0 | wrong UART, empty log, guest still reboots |
+| 11 | 124 | no kernel, `timeout` stops SeaBIOS |
+
+Runs 01, 02, 03, 05, 06, and 09 exit 0 and their logs contain `hello arch=` or `LAB_BOOT_DONE`.
+
+The same input redirect is required for the side-by-side run:
+
+```bash
+bash scripts/parallel.sh < /dev/null
+```
+
+Both `qemu-system-x86_64` (KVM) and `qemu-system-aarch64` (TCG) should exit 0. The record is `out/parallel/SUMMARY.md`.
+
+If bash prints `$'\r': command not found` on `set -u`, the script was checked out with Windows line endings. `.gitattributes` forces `*.sh` to LF. Pull that file, then `git checkout -- scripts/*.sh`, or strip CR once with `sed -i 's/\r$//' scripts/*.sh`.
 
 ## Three mechanisms
 
@@ -91,7 +144,7 @@ The whole x86 QEMU process took about 5.7 s with TCG and 5.0 s with KVM. That ga
 
 ## Parallel run
 
-`bash scripts/parallel.sh` starts four processes in the same Ubuntu 24.04 WSL2 distro. The raw record is `out/parallel/SUMMARY.md`.
+`bash scripts/parallel.sh < /dev/null` starts four processes in the same Ubuntu 24.04 WSL2 distro. The raw record is `out/parallel/SUMMARY.md`.
 
 On 2026-12-08 at 18:31:55 the four start times fell within 22 ms. A process listing 0.4 s later showed both system emulators still alive:
 
